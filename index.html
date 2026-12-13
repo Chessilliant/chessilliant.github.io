@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chessilliant</title>
+<p>Loading Chessilliant…</p>
+<script>
+fetch("chessilliant.html")
+  .then(r => r.text())
+  .then(page => { document.open(); document.write(page); document.close(); });
+</script>
