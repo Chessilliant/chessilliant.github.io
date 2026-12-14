@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0}</style>
 <title>Chessilliant</title>
-<meta name="claude:search" content="Chessilliant is a chess trainer for practising openings and tactics puzzles. Play opening lines move by move in Learn, Practice and Drill modes, play them out against Stockfish with an evaluation bar and move ratings, solve rated puzzles or race a three minute rush, and track progress. Similar to an opening trainer and puzzle rush.">
+<meta name="claude:search" content="Chessilliant is a chess trainer for practising openings and tactics puzzles. Play opening lines move by move in Learn, Practice and Drill modes, play them out against Stockfish with an evaluation bar and move ratings, solve rated puzzles or race a three minute rush, and track progress. An AI coach explains mistakes, reviews games and writes a weakness plan in plain language. Signed-in viewers can optionally save progress to their account. Similar to an opening trainer and puzzle rush.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#0b0e14">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -270,7 +270,7 @@ h2.eyebrow{font:700 12px/1 var(--body);text-transform:uppercase;letter-spacing:.
 <body>
 <div class="wrap">
 <header><div class="brand"><i></i>Chessilliant</div>
-<div class="hud" id="hud" aria-label="Level and XP"></div><div class="row"><button id="motion" aria-pressed="false">Calm motion</button><button id="theme">Theme</button></div>
+<div class="hud" id="hud" aria-label="Level and XP"></div><div class="row"><button id="motion" aria-pressed="false">Calm motion</button><button id="theme">Theme</button><button id="cloud" aria-pressed="false" hidden>Cloud save</button><button id="gsign" hidden>Sign in with Google</button></div>
 <nav aria-label="Sections"><button data-tab="openings">Openings</button><button data-tab="play">Play</button><button data-tab="c960">960</button><button data-tab="puzzles">Puzzles</button><button data-tab="endgames">Endgames</button><button data-tab="editor">Editor</button><button data-tab="pgn">PGN</button><button data-tab="progress">Progress</button></nav></header>
 <main>
 <div class="boardcol" id="bc">
@@ -14420,7 +14420,7 @@ const pick=a=>a[Math.random()*a.length|0];
 const fresh=()=>({rating:1000,hist:[],solved:0,tried:0,seen:[],rush:0,lines:{},days:[],mute:false,xp:0,ach:{},games:[],wins:0,bril:0,daily:{d:0,n:0,done:false},edited:0,imported:0,calm:false,theme:"",editorFen:"",eg:{},wk:{},bot:null});
 let store=fresh();
 try{Object.assign(store,JSON.parse(localStorage.getItem("tabiya")||"{}"))}catch(e){}
-const save=()=>{try{localStorage.setItem("tabiya",JSON.stringify(store))}catch(e){}};
+const save=()=>{store.t=Date.now();try{localStorage.setItem("tabiya",JSON.stringify(store))}catch(e){}try{cloudPush()}catch(e){}};
 const today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
 function practised(){if(!store.days.includes(today())){store.days.push(today());store.days=store.days.slice(-400)}}
 
@@ -14714,7 +14714,7 @@ function showProgress(){
   el.innerHTML=`<h1>Progress</h1><div class="stats">${[["Level",lvlOf(store.xp)],["XP",store.xp],["Puzzle rating",store.rating],["Solved",store.solved],["First-try accuracy",store.tried?Math.round(store.solved/store.tried*100)+"%":"–"],["Best rush",store.rush],["Day streak",streak]].map(([k,v])=>`<div><span>${k}</span><div class="big">${v}</div></div>`).join("")}</div>${chart}
   ${weakHtml()}<h2>Achievements</h2><div class="achs">${ACH.map(([id,n,d])=>`<div class="ach ${store.ach[id]?"on":""}"><b>${esc(n)}</b><small>${esc(d)}</small></div>`).join("")}</div><h2>Opening courses</h2><div class="list" style="max-height:none">${COURSES.map(c=>`<button data-c="${c.id}"><span>${esc(c.name)}<small>${dueLines(c)?dueLines(c)+" due for review":c.lines.filter(l=>rec(c,l).box).length+" of "+c.lines.length+" lines started"}</small></span>${pips(Math.round(c.lines.reduce((a,l)=>a+rec(c,l).box,0)/c.lines.length))}</button>`).join("")}</div>
   <div class="row"><button id="wipe">Reset progress</button></div>`;
-  el.querySelectorAll(".big").forEach(countUp);el.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{const[t,th]=b.dataset.w.split(":");if(t==="puzzle"){P.theme=th;P.mode="rated"}go(t==="puzzle"?"puzzles":t)});
+  el.querySelectorAll(".big").forEach(countUp);el.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{const[t,th]=b.dataset.w.split(":");if(t==="puzzle"){P.theme=th;P.mode="rated"}go(t==="puzzle"?"puzzles":t)});{const wb=el.querySelector("#wai");if(wb)wb.onclick=weakAI}
   el.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{go("openings");openCourse(COURSES.find(c=>c.id===b.dataset.c))});
   let armed=false;$("#wipe").onclick=e=>{if(!armed){armed=true;e.target.textContent="Press again to erase everything";return}
     store={...fresh(),mute:store.mute,calm:store.calm,theme:store.theme};save();hud();showProgress()};
@@ -14991,7 +14991,7 @@ async function reviewGame(sans,me){
   const rows=Object.entries(GRADES).map(([k,v])=>`<tr><td><span class="chip" style="background:${v[2]}">${v[1]}</span></td><td>${v[0]}</td><td>${side(me).filter(r=>r.g===k).length}</td><td>${side(them).filter(r=>r.g===k).length}</td></tr>`).join("");
   panel.innerHTML=`<h2>Game review</h2><div class="stats"><div><span>Your accuracy</span><div class="big">${acc(me)}</div></div><div><span>Stockfish</span><div class="big">${acc(them)}</div></div></div>
   <div class="say" id="say" aria-live="polite"></div>
-  <div class="row"><button id="prev">Previous</button><button id="next" class="primary">Next move</button><button id="showbest">Show best move</button></div>
+  <div class="row"><button id="prev">Previous</button><button id="next" class="primary">Next move</button><button id="showbest">Show best move</button><button id="aiex">Explain with AI</button></div>
   <div class="moves" id="moves"></div>
   <table class="counts"><thead><tr><th></th><th></th><th>You</th><th>Stockfish</th></tr></thead><tbody>${rows}</tbody></table>
   <button id="newg">New game</button>`;
@@ -15010,6 +15010,9 @@ async function reviewGame(sans,me){
   }
   $("#prev").onclick=()=>show(at-1);$("#next").onclick=()=>show(at+1);$("#newg").onclick=setupPlay;
   $("#showbest").onclick=()=>{if(at<0)return;const t=new Chess(fens[at]),b=res[at].best;B.game=t;B.badge=null;B.last=null;B.arrow=[b.from,b.to];draw();say(`Best move: ${b.san}`,"Shown from the position before this move.")};
+  $("#aiex").onclick=async()=>{if(at<0)return;const k=at,r=res[k],m=moves[k],t0=`${k/2+1|0}${k%2?"…":"."} ${m.san}: ${GRADES[r.g][0]}`;
+    say("Your coach is thinking…","");const t=await explainAI(fens[k],m,pos[k],r,null,r.mover===me?"The player":"Stockfish");
+    if(at===k&&alive())sayGrade(t0,t||aiOff(),r.g)};
   document.onkeydown=e=>{if(e.key==="ArrowLeft")show(at-1);if(e.key==="ArrowRight")show(at+1)};
   show(-1);
 }
@@ -15031,6 +15034,30 @@ const applyPrefs=()=>{document.documentElement.classList.toggle("noanim",!!store
 $("#motion").onclick=()=>{store.calm=!store.calm;save();applyPrefs()};
 $("#theme").onclick=()=>{const dark=(document.documentElement.dataset.theme||"dark")==="dark";store.theme=dark?"light":"dark";save();applyPrefs()};
 applyPrefs();hud();
+/* ---------- optional cloud save: signed-in claude.ai viewers can sync progress across devices ---------- */
+/* ===== FIREBASE CONFIG: paste yours here (Firebase console > Project settings > Your apps > Web app). Leave apiKey empty to hide Google sign-in. =====
+   aiUrl (optional): your own endpoint that accepts POST {prompt} and returns {text}, so "Explain with AI" works outside claude.ai. */
+const CFG={firebase:{apiKey:"AIzaSyD4EvgQZBCPWM3goAkj4GDzERqpH2YrRwY",authDomain:"chessiliant-fc228.firebaseapp.com",projectId:"chessiliant-fc228",storageBucket:"chessiliant-fc228.firebasestorage.app",messagingSenderId:"724709445239",appId:"1:724709445239:web:d97c08e47cc2f57eaa0072"},model:"gemini-3.5-flash-lite",appCheckKey:"",aiUrl:""};
+let cloudDoc=null,cloudReady=false,pushTm;
+const loadJs=u=>new Promise((ok,no)=>{const e=document.createElement("script");e.src=u;e.onload=ok;e.onerror=no;document.head.append(e)});
+async function fbInit(){
+  if(!CFG.firebase.apiKey)return;
+  try{const B="https://www.gstatic.com/firebasejs/10.12.5/";
+    await loadJs(B+"firebase-app-compat.js");await Promise.all([loadJs(B+"firebase-auth-compat.js"),loadJs(B+"firebase-firestore-compat.js")]);
+    firebase.initializeApp(CFG.firebase);const auth=firebase.auth(),fs=firebase.firestore(),b=$("#gsign");b.hidden=false;
+    b.onclick=async()=>{if(auth.currentUser){await auth.signOut();return}
+      try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){toast(e.code==="auth/unauthorized-domain"?"Add this site's domain in Firebase Authentication, Settings, Authorized domains":"Sign-in didn't finish")}};
+    auth.onAuthStateChanged(u=>{
+      if(u){cloudDoc=fs.collection("users").doc(u.uid);store.sync=true;b.textContent="Sign out ("+(u.displayName||u.email||"Google")+")";cloudPull()}
+      else{cloudDoc=null;cloudReady=false;store.sync=false;b.textContent="Sign in with Google";save()}})
+  }catch(e){toast("Couldn't load Google sign-in")}}
+async function cloudInit(){if(!window.claude)return fbInit();try{const[db,u]=await Promise.all([claude.use("db"),claude.use("user")]);const id=u&&await u.id();if(!db||!id)return;cloudDoc=db.doc("data/users/"+id+"/progress");const b=$("#cloud");b.hidden=false;b.setAttribute("aria-pressed",!!store.sync);b.onclick=()=>{store.sync=!store.sync;b.setAttribute("aria-pressed",!!store.sync);save();if(store.sync){toast("Cloud save on");cloudPull()}else toast("Cloud save off")};if(store.sync)cloudPull()}catch(e){}}
+async function cloudPull(){cloudReady=false;const t0=store.t||0;try{const sn=await cloudDoc.get(),d=sn.exists&&sn.data();
+  if(d&&d.json&&d.t>t0){Object.assign(store,fresh(),JSON.parse(d.json),{sync:true,t:d.t});try{localStorage.setItem("tabiya",JSON.stringify(store))}catch(e){}cloudReady=true;applyPrefs();hud();toast("Progress loaded from your account")}
+  else if(!d&&sn.metadata&&sn.metadata.fromCache)toast("Cloud save is offline right now");
+  else{cloudReady=true;cloudPush()}}catch(e){toast("Cloud save couldn't connect")}}
+function cloudPush(){if(!cloudDoc||!store.sync||!cloudReady)return;clearTimeout(pushTm);pushTm=setTimeout(async()=>{try{const o={...store};let j=JSON.stringify(o);if(j.length>200000){o.games=[];j=JSON.stringify(o)}await cloudDoc.set({t:store.t,json:j})}catch(e){}},2500)}
+cloudInit();
 {const P={openings:"M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2zM22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z",play:"M12 8V4H8M4 12a2 2 0 012-2h12a2 2 0 012 2v6a2 2 0 01-2 2H6a2 2 0 01-2-2zM2 14h2M20 14h2M15 13v2M9 13v2",c960:"M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5",puzzles:"M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.7.6 1 1.3 1 2.3h6c0-1 .3-1.7 1-2.3A7 7 0 0012 2z",endgames:"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7",editor:"M17 3a2.8 2.8 0 114 4L7.5 20.5 2 22l1.5-5.5z",pgn:"M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",progress:"M12 20V10M18 20V4M6 20v-4"};
  document.querySelectorAll("nav button").forEach(b=>{const d=P[b.dataset.tab];if(d)b.insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`)})}
 
@@ -15233,6 +15260,29 @@ function coachText(fen,m,lines,res,reply){
   const g=new Chess(fen);g.move(m.san);const rp=reply?mvOf(g.fen(),reply):null;
   return `${adv?`This cost about ${res.loss.toFixed(0)} points of win chance. `:""}Stockfish preferred ${best.san}, which ${describe(best)}.`+(rp&&(rp.captured||/[+#]/.test(rp.san))?` After your move they can play ${rp.san}${rp.captured?", winning your "+NAMES[rp.captured]:""}.`:"");
 }
+/* ---------- AI coach: Claude explains the why; Stockfish supplies the facts. Falls back to the built-in text when AI is unavailable ---------- */
+let _ai,coachTok=0;
+let aiErr="",_gem;
+async function gem(prompt){
+  if(!_gem){const V="https://www.gstatic.com/firebasejs/13.5.0/",[{initializeApp},{getAI,getGenerativeModel,GoogleAIBackend}]=await Promise.all([import(V+"firebase-app.js"),import(V+"firebase-ai.js")]);
+    const app=initializeApp(CFG.firebase,"ai");
+    if(CFG.appCheckKey){const{initializeAppCheck,ReCaptchaV3Provider}=await import(V+"firebase-app-check.js");initializeAppCheck(app,{provider:new ReCaptchaV3Provider(CFG.appCheckKey),isTokenAutoRefreshEnabled:true})}
+    _gem=getGenerativeModel(getAI(app,{backend:new GoogleAIBackend()}),{model:CFG.model})}
+  return(await _gem.generateContent(prompt)).response.text().trim()}
+async function ai(prompt){aiErr="";try{
+  if(window.claude){if(_ai===undefined)_ai=await claude.use("sample");if(!_ai)return null;const r=await _ai(prompt,{modelTier:"quick",cache:false});return(r.text||"").trim()||null}
+  if(CFG.aiUrl){const r=await fetch(CFG.aiUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt})});return((await r.json()).text||"").trim()||null}
+  if(CFG.firebase.apiKey)return await gem(prompt)||null;
+  return null}catch(e){aiErr=String(e&&(e.message||e.code)||e);return null}}
+const BADG=["inaccuracy","mistake","miss","blunder"];
+const aiOff=()=>"The AI coach could not answer."+(aiErr?" ("+aiErr.slice(0,180)+")":" AI is not set up in this copy.");
+let coachLast=null;
+function explainAI(fen,m,lines,res,reply,who){
+  const best=mvOf(fen,lines[0].move),g=new Chess(fen);g.move(m.san);const rp=reply?mvOf(g.fen(),reply):null,bad=BADG.includes(res.g);
+  return ai(`You are a warm, clear chess coach. ${who||"A player rated about "+store.rating} played ${m.san} in the ${phaseOf(fen)}. Stockfish graded it ${GRADES[res.g][0].toLowerCase()} (about ${res.loss.toFixed(0)} points of win chance lost).
+Position before the move (FEN): ${fen}
+Stockfish's top choice: ${best.san}.${rp?` The strongest reply to ${m.san} is ${rp.san}.`:""}
+${bad?`Explain straight away, in 2-3 short plain sentences, WHY ${m.san} was weaker and what idea ${best.san} follows.`:`Explain straight away, in 2-3 short plain sentences, what ${m.san} accomplishes and why it works here${best.san===m.san?"":`, and how it compares with ${best.san}`}.`} Name the pieces and squares involved. Use only the moves given here and do not invent variations. No markdown, no greeting.`)}
 function record(fen,m,res){
   const wk=store.wk=store.wk||{},o=wk[phaseOf(fen)]=wk[phaseOf(fen)]||{n:0,loss:0,bad:0},bad=["inaccuracy","mistake","miss","blunder"].includes(res.g);
   o.n++;o.loss+=res.loss;if(bad)o.bad++;if(res.g==="miss")wk.missed=(wk.missed||0)+1;if(res.g==="blunder")wk.blunders=(wk.blunders||0)+1;
@@ -15242,8 +15292,9 @@ async function botGame(){
   reset();setPos(null,me==="b");const s=session,alive=()=>s===session,hist=[],grades=[];let over=false,analysis=null,myPrev;
   panel.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="display:flex;align-items:center;gap:10px">${botArt(b.id,40)}vs ${esc(them)}</h2><span class="mute">${b.random?"random moves":"about "+b.elo}</span></div><div class="say" id="say" aria-live="polite"><strong>Loading Stockfish…</strong></div>
   <div class="stats"><div><span>Evaluation</span><div class="big" id="evalnum">0.2</div></div><div><span>Your accuracy</span><div class="big" id="acc">–</div></div></div><div class="moves" id="moves"></div>
-  <div class="row"><button id="cb">Best move</button><button id="ct">Their threat</button><button id="resign">Resign</button><button id="newg">New game</button></div>`;
+  <div class="row"><button id="aiex" class="primary">Explain with AI</button><button id="cb">Best move</button><button id="ct">Their threat</button><button id="resign">Resign</button><button id="newg">New game</button></div>`;
   $("#newg").onclick=showPlay;$("#resign").onclick=()=>{if(!over)end("You resigned",-1)};
+  $("#aiex").onclick=async()=>{const L=coachLast;if(!L||L.s!==s)return say("Play a move first","Then press Explain with AI to hear why it was good or bad.");const tk=++coachTok;say("Your coach is thinking…","");const t=await explainAI(L.fen,L.m,L.lines,L.res,L.reply);if(tk!==coachTok||!alive())return;sayGrade(`${L.m.san}: ${GRADES[L.res.g][0]}`,t||aiOff(),L.res.g)};
   try{await Engine.load()}catch(e){if(alive())say("Stockfish didn't start",`This viewer blocked it (${e.message}). Open the file in Chrome.`,"bad");return}
   if(!alive())return;await loadOpenings();if(!alive())return;setEval(20,me);say("Your game has started","Play your move.");
   function end(title,result){over=true;B.onMove=null;B.sel=null;practised();draw();Engine.stop();
@@ -15261,12 +15312,13 @@ async function botGame(){
     else if(res.loss<2&&isBrilliant(fen,m.san,uciOf(m),lines,after))res={g:"brilliant",loss:0,acc:100};
     grades.push(res);const G=GRADES[res.g];
     B.badge={sq:m.to,sym:G[1],color:G[2]};draw();setEval(after,me);$("#acc").textContent=Math.round(grades.reduce((a,x)=>a+x.acc,0)/grades.length)+"%";
-    sayGrade(`${m.san}: ${G[0]}`,coachText(fen,m,lines,res,reply),res.g);record(fen,m,res);
+    coachLast={s,fen,m,lines,res,reply};sayGrade(`${m.san}: ${G[0]}`,coachText(fen,m,lines,res,reply),res.g);record(fen,m,res);
+    if(BADG.includes(res.g)){const tk=++coachTok;explainAI(fen,m,lines,res,reply).then(t=>{if(t&&tk===coachTok&&alive()&&!over)sayGrade(`${m.san}: ${G[0]}`,t,res.g)})}
     if(!checkEnd())botTurn()}
   async function botTurn(){const u=await botPick(b);if(!alive()||over||!u)return;
     later(()=>{if(over)return;const r=doMove({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});hist.push(r.san);moveList(hist);if(!checkEnd())yourTurn()},350)}
-  $("#cb").onclick=async()=>{if(over||!B.onMove)return;const l=await Engine.search(uciHistory(),{depth:14});if(!alive()||!l||!l[0])return;const r=mvOf(B.game.fen(),l[0].move);B.arrow=[r.from,r.to];draw();say(`Best move: ${r.san}`,`It ${describe(r)}.`)};
-  $("#ct").onclick=async()=>{if(over||!B.onMove)return;if(B.game.in_check())return say("You are in check","Deal with the check first.");
+  $("#cb").onclick=async()=>{if(over||!B.onMove)return;coachTok++;const l=await Engine.search(uciHistory(),{depth:14});if(!alive()||!l||!l[0])return;const r=mvOf(B.game.fen(),l[0].move);B.arrow=[r.from,r.to];draw();say(`Best move: ${r.san}`,`It ${describe(r)}.`)};
+  $("#ct").onclick=async()=>{if(over||!B.onMove)return;coachTok++;if(B.game.in_check())return say("You are in check","Deal with the check first.");
     const f=B.game.fen().split(" ");f[1]=f[1]==="w"?"b":"w";f[3]="-";const fen=f.join(" "),l=await Engine.search([],{depth:12,fen});if(!alive()||!l||!l[0])return;
     const r=mvOf(fen,l[0].move);say(`They threaten ${r.san}`,`If it were their turn they would play a move that ${describe(r)}.`)};
   me==="w"?yourTurn():botTurn();
@@ -15279,7 +15331,14 @@ function weakHtml(){
   if(wk.hung)recs.push(["puzzle:hangingPiece",`You left a piece hanging ${wk.hung} time${wk.hung>1?"s":""}. Train hanging-piece puzzles.`]);
   if(wk.missed)recs.push(["puzzle:mateIn2",`You missed ${wk.missed} chance${wk.missed>1?"s":""} after opponent errors. Practise mate and tactics puzzles.`]);
   return `<h2>Weakness report</h2><p class="mute">From ${rows.reduce((a,r)=>a+r.n,0)} graded moves in your bot games.</p><table class="counts"><thead><tr><th>Phase</th><th>Moves</th><th>Slips</th><th>Avg loss</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.k}</td><td>${r.n}</td><td>${r.rate}%</td><td>${r.avg.toFixed(1)}</td></tr>`).join("")}</tbody></table>
-  <div class="list" style="max-height:none">${recs.map(r=>`<button data-w="${r[0]}"><span>${esc(r[1])}</span></button>`).join("")}</div>`}
+  <div class="list" style="max-height:none">${recs.map(r=>`<button data-w="${r[0]}"><span>${esc(r[1])}</span></button>`).join("")}</div>
+  <div class="row" style="margin-top:10px"><button class="primary" id="wai">Explain with AI</button></div><div class="say" id="waiout" style="white-space:pre-wrap" hidden></div>`}
+async function weakAI(){
+  const wk=store.wk||{},out=$("#waiout"),btn=$("#wai");btn.disabled=true;out.hidden=false;out.textContent="Your coach is reading your games…";
+  const ph=["opening","middlegame","endgame"].filter(k=>wk[k]&&wk[k].n).map(k=>`${k}: ${wk[k].n} moves, ${Math.round(wk[k].bad/wk[k].n*100)}% slips, average loss ${(wk[k].loss/wk[k].n).toFixed(1)} points`).join("; ");
+  const t=await ai(`You are a warm, clear chess coach. A player (puzzle rating about ${store.rating}) played bots and Stockfish graded every move. Stats: ${ph}. Pieces left hanging: ${wk.hung||0}. Chances missed after opponent errors: ${wk.missed||0}. Blunders: ${wk.blunders||0}.
+Write a short coaching report in plain text with three labelled parts: "What is going wrong", "Why it keeps happening" (the likely habit or thinking mistake behind the numbers, said as a likely cause, not a fact), and "What to train" (choose from: opening drills, tactics puzzles, hanging-piece puzzles, mate puzzles, endgame trainer, and say what to do in each). Under 170 words. No markdown symbols.`);
+  out.textContent=t||aiOff();btn.disabled=false}
 
 /* ---------- endgame trainer: Lichess endgame-tagged puzzles ---------- */
 const EGC=[["pawn","King and pawn endings",["pawnEndgame"]],["rook","Rook endings",["rookEndgame"]],["bishop","Bishop endings",["bishopEndgame"]],["knight","Knight endings",["knightEndgame"]],["queen","Queen endings",["queenEndgame","queenRookEndgame"]],["mate","Checkmate patterns",["backRankMate","smotheredMate","mateIn2","mateIn3"],"endgame"],["zug","Zugzwang",["zugzwang"]],["promo","Promotion",["promotion"],"endgame"]];
