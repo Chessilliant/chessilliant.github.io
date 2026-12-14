@@ -14813,7 +14813,8 @@ function gradeMove(lines,uci,after,prev){
   /* a move Stockfish itself listed is scored from that same search, so both numbers are comparable; otherwise use the search after the move */
   const best=lines[0],k=lines.findIndex(x=>x.move===uci),val=k>=0?lines[k].score:after;
   const loss=k===0?0:Math.max(0,winPct(best.score)-winPct(val)),isBest=loss<.5;
-  let g=isBest?"best":loss<2?"excellent":loss<5?"good":loss<10?"inaccuracy":loss<20?"mistake":"blunder";
+  let g=isBest?"best":loss<2?"excellent":loss<10?"good":loss<20?"inaccuracy":loss<30?"mistake":"blunder";
+  if((g==="blunder"||g==="mistake")&&winPct(val)>=60)g="inaccuracy";
   if(isBest&&lines[1]&&winPct(best.score)-winPct(lines[1].score)>15)g="great";
   /* a miss: the opponent handed you a chance, you let it go, but you are no worse than before their error */
   const chance=prev!==undefined&&winPct(best.score)-winPct(prev)>=10,lostMate=best.score>9000&&val<9000&&val>150;
@@ -14994,6 +14995,8 @@ async function reviewGame(sans,me){
   <div class="row"><button id="prev">Previous</button><button id="next" class="primary">Next move</button><button id="showbest">Show best move</button><button id="aiex">Explain with AI</button></div>
   <div class="moves" id="moves"></div>
   <table class="counts"><thead><tr><th></th><th></th><th>You</th><th>Stockfish</th></tr></thead><tbody>${rows}</tbody></table>
+  <h2>Ask the AI coach</h2><div class="row"><button class="primary" id="aiall">Analyse the whole game with AI</button></div>
+  <div class="say" id="chat" style="white-space:pre-wrap" hidden></div><div class="row"><input type="search" id="q" placeholder="Why was that a blunder? Why this move?" style="flex:1"><button id="ask">Ask</button></div>
   <button id="newg">New game</button>`;
   let at=-1;
   function show(i){
@@ -15013,6 +15016,22 @@ async function reviewGame(sans,me){
   $("#aiex").onclick=async()=>{if(at<0)return;const k=at,r=res[k],m=moves[k],t0=`${k/2+1|0}${k%2?"…":"."} ${m.san}: ${GRADES[r.g][0]}`;
     say("Your coach is thinking…","");const t=await explainAI(fens[k],m,pos[k],r,null,r.mover===me?"The player":"Stockfish");
     if(at===k&&alive())sayGrade(t0,t||aiOff(),r.g)};
+  const wh=i=>(i%2?-1:1)*pos[i][0].score,fmt=v=>Math.abs(v)>9000?(v>0?"mate for White":"mate for Black"):(v>0?"+":"")+(v/100).toFixed(1);
+  const dossier=`PGN: ${pgnOf(sans,{Result:"*"}).split("\n\n")[1]}
+The user played ${me==="w"?"White":"Black"}. Engine evaluations are from White's point of view in pawns (Stockfish, depth 15). Move by move, "eval before -> eval after":
+`+moves.map((m,i)=>`${(i/2|0)+1}${i%2?"...":"."} ${m.san}: ${fmt(wh(i))} -> ${fmt(wh(i+1))}, ${GRADES[res[i].g][0]}${BADG.includes(res[i].g)?`, engine preferred ${res[i].best.san}`:""}`).join("\n");
+  const chat=[];
+  async function askAI(q){const out=$("#chat");out.hidden=false;out.textContent=chat.map(c=>c.join(": ")).join("\n\n")+(chat.length?"\n\n":"")+"Your coach is thinking…";
+    const t=await ai(`You are a warm, clear chess coach reviewing a finished game with the player.
+${dossier}
+Rules: the engine numbers are the ground truth. Judge a move by how the evaluation really changes, not by its label alone, and think long term (plans, trades, pawn structure, king safety, piece activity). A trade is only a mistake if the evaluation drops. Use only moves and facts from the data above, and say so if you are unsure. Plain text, no markdown, under 200 words.
+${chat.map(c=>c.join(": ")).join("\n")}
+You: ${q}
+Coach:`);
+    if(!alive())return;if(t)chat.push(["You",q],["Coach",t]);
+    out.textContent=t?chat.map(c=>c.join(": ")).join("\n\n"):aiOff()}
+  $("#aiall").onclick=()=>askAI("Analyse the whole game: the story in 3 phases, the 2-3 key turning points (move numbers and why, using the evals), and my top 3 lessons.");
+  const go=()=>{const q=$("#q").value.trim();if(q){$("#q").value="";askAI(q)}};$("#ask").onclick=go;$("#q").onkeydown=e=>{e.stopPropagation();if(e.key==="Enter")go()};
   document.onkeydown=e=>{if(e.key==="ArrowLeft")show(at-1);if(e.key==="ArrowRight")show(at+1)};
   show(-1);
 }
@@ -15046,7 +15065,9 @@ async function fbInit(){
     await loadJs(B+"firebase-app-compat.js");await Promise.all([loadJs(B+"firebase-auth-compat.js"),loadJs(B+"firebase-firestore-compat.js")]);
     firebase.initializeApp(CFG.firebase);const auth=firebase.auth(),fs=firebase.firestore(),b=$("#gsign");b.hidden=false;
     b.onclick=async()=>{if(auth.currentUser){await auth.signOut();return}
-      try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){toast(e.code==="auth/unauthorized-domain"?"Add this site's domain in Firebase Authentication, Settings, Authorized domains":"Sign-in didn't finish")}};
+      const pr=new firebase.auth.GoogleAuthProvider(),fail=e=>alert("Sign-in failed: "+(e.code||"unknown")+"\n"+(e.message||"")+(e.code==="auth/unauthorized-domain"?"\n\nAdd "+location.hostname+" in Firebase > Authentication > Settings > Authorized domains.":""));
+      try{await auth.signInWithPopup(pr)}catch(e){if(["auth/popup-blocked","auth/popup-closed-by-user","auth/cancelled-popup-request","auth/operation-not-supported-in-this-environment","auth/web-storage-unsupported"].includes(e.code)){try{await auth.signInWithRedirect(pr)}catch(x){fail(x)}}else fail(e)}};
+    auth.getRedirectResult().catch(e=>alert("Sign-in failed: "+(e.code||"unknown")+"\n"+(e.message||"")));
     auth.onAuthStateChanged(u=>{
       if(u){cloudDoc=fs.collection("users").doc(u.uid);store.sync=true;b.textContent="Sign out ("+(u.displayName||u.email||"Google")+")";cloudPull()}
       else{cloudDoc=null;cloudReady=false;store.sync=false;b.textContent="Sign in with Google";save()}})
@@ -15277,12 +15298,16 @@ async function ai(prompt){aiErr="";try{
 const BADG=["inaccuracy","mistake","miss","blunder"];
 const aiOff=()=>"The AI coach could not answer."+(aiErr?" ("+aiErr.slice(0,180)+")":" AI is not set up in this copy.");
 let coachLast=null;
+const piecesOf=fen=>{const o={w:[],b:[]};fen.split(" ")[0].split("/").forEach((row,ri)=>{let f=0;for(const c of row){if(/\d/.test(c))f+=+c;else{o[c===c.toUpperCase()?"w":"b"].push(c.toUpperCase()+"abcdefgh"[f]+(8-ri));f++}}});return"White: "+o.w.join(" ")+". Black: "+o.b.join(" ")+"."};
 function explainAI(fen,m,lines,res,reply,who){
-  const best=mvOf(fen,lines[0].move),g=new Chess(fen);g.move(m.san);const rp=reply?mvOf(g.fen(),reply):null,bad=BADG.includes(res.g);
-  return ai(`You are a warm, clear chess coach. ${who||"A player rated about "+store.rating} played ${m.san} in the ${phaseOf(fen)}. Stockfish graded it ${GRADES[res.g][0].toLowerCase()} (about ${res.loss.toFixed(0)} points of win chance lost).
-Position before the move (FEN): ${fen}
-Stockfish's top choice: ${best.san}.${rp?` The strongest reply to ${m.san} is ${rp.san}.`:""}
-${bad?`Explain straight away, in 2-3 short plain sentences, WHY ${m.san} was weaker and what idea ${best.san} follows.`:`Explain straight away, in 2-3 short plain sentences, what ${m.san} accomplishes and why it works here${best.san===m.san?"":`, and how it compares with ${best.san}`}.`} Name the pieces and squares involved. Use only the moves given here and do not invent variations. No markdown, no greeting.`)}
+  const best=mvOf(fen,lines[0].move),g=new Chess(fen);g.move(m.san);const aft=g.fen(),rp=reply?mvOf(aft,reply):null,bad=BADG.includes(res.g);
+  const facts=`${m.san} ${describe(m)}. Stockfish's top choice ${best.san} ${describe(best)}.`+(rp?` After ${m.san} the strongest reply is ${rp.san}${rp.captured?`, capturing the ${NAMES[rp.captured]} on ${rp.to}`:""}${/#/.test(rp.san)?", which is checkmate":/\+/.test(rp.san)?", which gives check":""}.`:"");
+  return ai(`You are a warm, clear chess coach. ${who||"A player rated about "+store.rating} (${m.color==="w"?"White":"Black"}) played ${m.san} in the ${phaseOf(fen)}. Stockfish graded it ${GRADES[res.g][0].toLowerCase()} (about ${res.loss.toFixed(0)} points of win chance lost).
+Pieces before the move (K king, Q queen, R rook, B bishop, N knight, P pawn): ${piecesOf(fen)}
+Pieces after the move: ${piecesOf(aft)}
+Verified facts: ${facts}
+${bad?`Explain straight away, in 2-3 short plain sentences, WHY ${m.san} was weaker and what idea ${best.san} follows.`:`Explain straight away, in 2-3 short plain sentences, what ${m.san} accomplishes and why it works here${best.san===m.san?"":`, and how it compares with ${best.san}`}.`}
+Strict rules: mention only pieces on the squares listed above. Never say a piece attacks, defends, blocks or traps something unless the lists make it certain. If you are unsure how a move works, stick to the verified facts and say less. No markdown, no greeting.`)}
 function record(fen,m,res){
   const wk=store.wk=store.wk||{},o=wk[phaseOf(fen)]=wk[phaseOf(fen)]||{n:0,loss:0,bad:0},bad=["inaccuracy","mistake","miss","blunder"].includes(res.g);
   o.n++;o.loss+=res.loss;if(bad)o.bad++;if(res.g==="miss")wk.missed=(wk.missed||0)+1;if(res.g==="blunder")wk.blunders=(wk.blunders||0)+1;
@@ -15292,7 +15317,7 @@ async function botGame(){
   reset();setPos(null,me==="b");const s=session,alive=()=>s===session,hist=[],grades=[];let over=false,analysis=null,myPrev;
   panel.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="display:flex;align-items:center;gap:10px">${botArt(b.id,40)}vs ${esc(them)}</h2><span class="mute">${b.random?"random moves":"about "+b.elo}</span></div><div class="say" id="say" aria-live="polite"><strong>Loading Stockfish…</strong></div>
   <div class="stats"><div><span>Evaluation</span><div class="big" id="evalnum">0.2</div></div><div><span>Your accuracy</span><div class="big" id="acc">–</div></div></div><div class="moves" id="moves"></div>
-  <div class="row"><button id="aiex" class="primary">Explain with AI</button><button id="cb">Best move</button><button id="ct">Their threat</button><button id="resign">Resign</button><button id="newg">New game</button></div>`;
+  <div class="row"><button id="aiex" class="primary">Explain with AI</button><button id="cb">Best move</button><button id="ct">Their threat</button><button id="rvw" class="primary" hidden>Review game with AI</button><button id="resign">Resign</button><button id="newg">New game</button></div>`;
   $("#newg").onclick=showPlay;$("#resign").onclick=()=>{if(!over)end("You resigned",-1)};
   $("#aiex").onclick=async()=>{const L=coachLast;if(!L||L.s!==s)return say("Play a move first","Then press Explain with AI to hear why it was good or bad.");const tk=++coachTok;say("Your coach is thinking…","");const t=await explainAI(L.fen,L.m,L.lines,L.res,L.reply);if(tk!==coachTok||!alive())return;sayGrade(`${L.m.san}: ${GRADES[L.res.g][0]}`,t||aiOff(),L.res.g)};
   try{await Engine.load()}catch(e){if(alive())say("Stockfish didn't start",`This viewer blocked it (${e.message}). Open the file in Chrome.`,"bad");return}
@@ -15300,7 +15325,7 @@ async function botGame(){
   function end(title,result){over=true;B.onMove=null;B.sel=null;practised();draw();Engine.stop();
     const rs=me==="w"?(result>0?"1-0":result<0?"0-1":"1/2-1/2"):(result>0?"0-1":result<0?"1-0":"1/2-1/2");
     if(hist.length>1)store.games=[{t:Date.now(),title:"vs "+them,pgn:pgnOf(hist,{Event:"Chessilliant bot game",Site:"Chessilliant",Date:new Date().toISOString().slice(0,10).replace(/-/g,"."),White:me==="w"?"You":them,Black:me==="w"?them:"You",Result:rs})},...store.games].slice(0,30);
-    if(result>0){store.wins++;confetti()}award(result>0?50:result===0?30:15,result>0?"Game won":"Game played");say(title,"The game is saved in the PGN tab.",result>0?"good":result<0?"bad":"");$("#resign").disabled=true}
+    if(result>0){store.wins++;confetti()}award(result>0?50:result===0?30:15,result>0?"Game won":"Game played");say(title,"The game is saved in the PGN tab.",result>0?"good":result<0?"bad":"");$("#resign").disabled=true;const rw=$("#rvw");rw.hidden=false;rw.onclick=()=>reviewGame(hist.slice(),me)}
   const checkEnd=()=>{if(!B.game.game_over())return false;if(B.game.in_checkmate()){const won=B.game.turn()!==me;setEval(won?1e4:-1e4,me);end(won?"Checkmate. You win!":"Checkmate. The bot wins",won?1:-1)}else{setEval(0,me);end("Draw",0)}return true};
   async function yourTurn(){if(!alive()||over)return;analysis=Engine.search(uciHistory(),{depth:13,multipv:3});B.onMove=play;draw()}
   async function play(m){
